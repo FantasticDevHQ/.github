@@ -22,6 +22,20 @@ test("passes a conforming PR and fails a non-conforming one with an explanation"
   assert.match(text, /cannot merge/);
 });
 
+test("the required org check accepts title and Summary linkage without commit footers", async () => {
+  const pr = {
+    ...good,
+    title: "docs: OSS-51 update readme",
+    body: good.body.replace("No ticket: typo fix", "Fixes OSS-51"),
+  };
+  const commits = [
+    { sha: "a", commit: { message: "docs: x (OSS-51)" } },
+    { sha: "b", commit: { message: "docs: y" } },
+  ];
+  const result = await checkPullRequest({ api: api(pr, commits), number: 1 });
+  assert.deepEqual(result.errors, []);
+});
+
 test("the org workflow is read-only and runs only trusted code from this repository", async () => {
   const workflow = await readFile(new URL("../.github/workflows/org-pr-standard.yml", import.meta.url), "utf8");
   assert.match(workflow, /contents: read/);

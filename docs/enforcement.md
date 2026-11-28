@@ -6,7 +6,7 @@ Templates alone do not stop anything: GitHub pre-fills a PR description from the
 
 The organization ruleset **PR standard** targets the default branch of every FantasticDevHQ repository. It requires a pull request, and requires the workflow [`org-pr-standard.yml`](../.github/workflows/org-pr-standard.yml) from this repository to pass.
 
-That workflow runs in the target repository with a read-only token, and executes only this repository's validator ([`scripts/org-pr-check.mjs`](../scripts/org-pr-check.mjs)). It checks the title, the five sections, the evidence, and the Linear references on every commit. When a PR does not conform, the check fails, the merge is blocked, and the job summary tells the author, by name, exactly what to fix. Editing the PR runs it again.
+That workflow runs in the target repository with a read-only token, and executes only this repository's validator ([`scripts/org-pr-check.mjs`](../scripts/org-pr-check.mjs)). It checks the title, the five sections, the evidence, and ticket linkage in the PR Summary, including explicit Linear tickets named by commits. When a PR does not conform, the check fails, the merge is blocked, and the job summary tells the author, by name, exactly what to fix. Editing the PR runs it again.
 
 Organization admins may bypass the ruleset in an emergency, through a pull request only; GitHub logs every bypass. Bot PRs, including release PRs, must comply like any other; they are not exempt.
 

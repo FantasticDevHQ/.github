@@ -81,22 +81,10 @@ Types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`,
 `ci`, `chore` and `revert`. The scope is optional. Mark a breaking change with
 `!` before the colon and explain it in a `BREAKING CHANGE:` footer.
 
-Every non-merge commit says what it works on, on its own line in the commit
-body. Maintainers reference Linear tickets. As an outside contributor, reference
-the GitHub issue with a closing word such as `Fixes`, or a non-closing word such
-as `Refs` for partial work:
-
-```text
-fix(cli): handle missing config file
-
-Fixes #42
-```
-
-A commit with no related issue carries a reason instead, such as
-`No-ticket: typo fix`.
-
-If the check reports a missing reference after you push, amend or reword the
-commit and force-push your branch.
+Commits inherit the ticket or issue declared in the pull request Summary.
+Follow the repository's commit-message convention. If a commit explicitly names
+another Linear ticket, declare that ticket in the Summary as well. Correct
+missing or mismatched linkage by editing the pull request description.
 
 ## Pull requests
 
