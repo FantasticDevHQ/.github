@@ -6,7 +6,7 @@ The public profile is `profile/README.md`. Use absolute image URLs because GitHu
 
 Run `node scripts/check.mjs` with Node.js 22 or newer. No dependency installation is needed. CI runs on UbiCloud with `ubicloud-standard-2-ubuntu-2404`. GitHub Actions schedules the jobs; the UbiCloud integration must have access to this repository. Check actual job labels and runner names before claiming a UbiCloud pass.
 
-PRs follow [the shared standard](pull-request-standard.md). The metadata workflow executes trusted base code only. It activates after these files reach the default branch. Merge blocking also requires separately configured repository protection; a status alone does not enable it. The PR standard and dependencies were copied from JibHQ/jib-factory at `89bebabdf024f9124ec0166f52f6e9217a7c7610`.
+PRs follow [the shared standard](pull-request-standard.md). Before opening or editing a PR, run `node scripts/pr-preflight.mjs --title "..." --body-file pr-body.md` (or `--pr <number>` for an existing PR). The organization ruleset's `Org PR standard` check is the only metadata check, here and in every other repository; this repository has no separate `PR standard` workflow. The validator was copied from JibHQ/jib-factory at `89bebabdf024f9124ec0166f52f6e9217a7c7610`.
 
 ## Worktrees
 
