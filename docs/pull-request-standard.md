@@ -161,9 +161,10 @@ parent/delegating thread ID are useful optional fields. Record only known values
 
 ## Check before you open or edit a PR
 
-Run the same validator locally, before `gh pr create` or `gh pr edit`. It uses
-the branch's real commits and changed files, needs only Node.js 22, and makes
-no network calls for a draft:
+Run the same validator locally, before `gh pr create` or `gh pr edit`. It needs
+only Node.js 22 (and `gh` for an existing PR). A draft is checked with the local
+branch's commits and changed files since the freshly fetched base branch; an
+existing PR is checked exactly as CI checks it, with its own files and commits:
 
 ```bash
 node scripts/pr-preflight.mjs --title "chore(ci): ABC-123 short description" --body-file pr-body.md

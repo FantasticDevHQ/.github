@@ -10,6 +10,7 @@ on:
 permissions:
   actions: write
   contents: read
+  pull-requests: read
 concurrency:
   group: pr-standard-rerun-${{ github.event.pull_request.number }}
   cancel-in-progress: true

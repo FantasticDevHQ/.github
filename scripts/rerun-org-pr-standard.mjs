@@ -44,6 +44,13 @@ export async function rerunAfterEdit({ api, event, sleep, attempts = 40 }) {
     if (awaitingApproval(run))
       return `${CHECK} run ${run.id} is awaiting approval; it checks the current metadata once approved`;
     if (run.status === "completed") {
+      // Org PR standard cancels superseded runs per pull request. If a push
+      // moved the head since this edit, re-running the old head's run would
+      // cancel the new head's required check, and the new head's own run
+      // already reads the current metadata.
+      const current = await api("GET", `/pulls/${event.pull_request.number}`);
+      if (current?.head?.sha !== headSha)
+        return `head moved to ${String(current?.head?.sha).slice(0, 7)}; its own ${CHECK} run checks the current metadata`;
       try {
         await api("POST", `/actions/runs/${run.id}/rerun`);
       } catch (error) {

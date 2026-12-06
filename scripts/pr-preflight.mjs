@@ -1,8 +1,10 @@
 // Local pre-PR check: runs the same validator as the required `Org PR standard`
-// check against a draft title and description plus the branch's real commits
-// and changed files, so format and header problems are caught before a PR is
-// opened or edited. Plain Node.js; no dependencies, no network unless --pr or
-// no title is given (then it reads the PR through the `gh` CLI).
+// check, so format and header problems are caught before a PR is opened or
+// edited. A draft (--title/--body-file) is checked against the local branch's
+// commits and changed files since the freshly fetched base. An existing PR
+// (--pr, or no arguments for the current branch's PR) is checked exactly as CI
+// checks it: its own title, body, files and commits, read through `gh api`.
+// Plain Node.js; no dependencies.
 //
 //   node scripts/pr-preflight.mjs --title "chore(ci): ABC-1 thing" --body-file body.md
 //   node scripts/pr-preflight.mjs --pr 42            # current metadata of PR 42
@@ -11,17 +13,18 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { checkPullRequest } from "./org-pr-check.mjs";
 import { validatePullRequest } from "./pr-standard.mjs";
 
 const USAGE = `Usage: pr-preflight [--title <title>] [--body-file <path|->] [--pr <number>] [--repo <dir>] [--base <ref>]
 
-Validates a PR title and description against the PR standard, using the
-commits and changed files between <base> and HEAD in <repo>.
-  --title, --body-file  Draft metadata (--body-file - reads stdin).
-  --pr <number>         Read the title/body of an existing PR with gh.
-                        With no --title and no --pr, reads the current branch's PR.
+Validates PR metadata against the PR standard, as the Org PR standard check does.
+  --title, --body-file  Draft metadata (--body-file - reads stdin), checked with
+                        the commits and changed files between <base> and HEAD.
+  --pr <number>         An existing PR, checked with its own files and commits (gh).
+                        With no --title and no --pr, checks the current branch's PR.
   --repo <dir>          Repository to check (default: current directory).
-  --base <ref>          Base ref (default: origin's default branch).`;
+  --base <ref>          Draft base ref (default: origin's default branch, fetched).`;
 
 export function parseArgs(argv) {
   const options = {};
@@ -66,7 +69,9 @@ function defaultBase(git) {
   try {
     return git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").trim();
   } catch {
-    return "origin/main";
+    const branch = git("ls-remote", "--symref", "origin", "HEAD").match(/^ref: refs\/heads\/(\S+)\s+HEAD$/m)?.[1];
+    if (!branch) throw new Error("Cannot find origin's default branch; pass --base <ref>");
+    return `origin/${branch}`;
   }
 }
 
@@ -74,30 +79,45 @@ export function preflight({ title, body, files, commits }) {
   return validatePullRequest({ title, body }, files, commits);
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) return console.log(USAGE);
   const repo = options.repo ?? process.cwd();
   const run = (command, args) => execFileSync(command, args, { cwd: repo, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   const git = (...args) => run("git", args);
-  let { title, bodyFile } = options;
-  let body = bodyFile === undefined ? undefined : readFileSync(bodyFile === "-" ? 0 : bodyFile, "utf8");
-  if (title === undefined && body === undefined) {
-    const args = ["pr", "view", ...(options.pr ? [options.pr] : []), "--json", "title,body"];
-    ({ title, body } = JSON.parse(run("gh", args)));
+  try {
+    git("rev-parse", "--git-dir");
+  } catch {
+    throw new Error(`${repo} is not a git repository`);
   }
-  if (title === undefined) throw new Error("--title is required with --body-file");
-  const base = options.base ?? defaultBase(git);
-  const files = git("diff", "--name-only", `${base}...HEAD`).split("\n").filter(Boolean);
-  const commits = parseLog(git("log", "--format=%H%x1f%P%x1f%B%x1e", `${base}..HEAD`));
-  const errors = preflight({ title, body: body ?? "", files, commits });
+  let errors;
+  if (options.title === undefined && options.bodyFile === undefined) {
+    const number = options.pr ?? JSON.parse(run("gh", ["pr", "view", "--json", "number"])).number;
+    const api = async (path) => JSON.parse(run("gh", ["api", `repos/{owner}/{repo}${path}`]));
+    ({ errors } = await checkPullRequest({ api, number }));
+  } else {
+    if (options.title === undefined) throw new Error("--title is required with --body-file");
+    const body = options.bodyFile === undefined ? "" : readFileSync(options.bodyFile === "-" ? 0 : options.bodyFile, "utf8");
+    const base = options.base ?? defaultBase(git);
+    const remote = base.match(/^origin\/(.+)$/)?.[1];
+    if (remote) {
+      try {
+        git("fetch", "--quiet", "origin", `refs/heads/${remote}:refs/remotes/origin/${remote}`);
+      } catch {
+        console.error(`pr-preflight: could not fetch ${base}; using the local copy`);
+      }
+    }
+    const files = git("diff", "--name-only", `${base}...HEAD`).split("\n").filter(Boolean);
+    const commits = parseLog(git("log", "--format=%H%x1f%P%x1f%B%x1e", `${base}..HEAD`));
+    errors = preflight({ title: options.title, body, files, commits });
+  }
   console.log(report(errors));
   if (errors.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    main();
+    await main();
   } catch (error) {
     console.error(`pr-preflight: ${error.stderr?.toString().trim() || error.message}\n\n${USAGE}`);
     process.exitCode = 2;

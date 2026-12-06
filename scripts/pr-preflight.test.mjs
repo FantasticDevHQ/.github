@@ -78,3 +78,28 @@ test("checks a draft against a real branch from the command line", (t) => {
   assert.equal(usage.status, 2);
   assert.match(usage.stderr, /Unknown argument[\s\S]*Usage/);
 });
+
+test("--pr checks the PR's own files and commits through gh api, not the local branch", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pr-preflight-gh-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, "repo");
+  execFileSync("git", ["init", "-q", repo]);
+  // A fake gh: PR 5's commits name ABC-7, which its Summary does not declare.
+  const responses = {
+    "repos/{owner}/{repo}/pulls/5": { number: 5, title: "ci: ABC-1 add check", body, user: { login: "dev" } },
+    "repos/{owner}/{repo}/pulls/5/files?per_page=100&page=1": [{ filename: "a.mjs" }],
+    "repos/{owner}/{repo}/pulls/5/commits?per_page=100&page=1": [{ sha: "c", commit: { message: "ci: x (ABC-7)" }, parents: [{}] }],
+  };
+  const gh = join(dir, "gh");
+  writeFileSync(
+    gh,
+    `#!${process.execPath}\nconst r = ${JSON.stringify(responses)};\nconst [cmd, path] = process.argv.slice(2);\nif (cmd !== "api" || !(path in r)) { console.error("unexpected gh " + process.argv.slice(2).join(" ")); process.exit(9); }\nconsole.log(JSON.stringify(r[path]));\n`,
+    { mode: 0o755 },
+  );
+  const result = spawnSync(process.execPath, [script, "--repo", repo, "--pr", "5"], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /ABC-7/);
+});
