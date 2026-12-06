@@ -159,42 +159,55 @@ PRs, identify the author and use `human-authored` as the session/thread ID.
 Include a session link when available; model/version, GitHub submitter, and a
 parent/delegating thread ID are useful optional fields. Record only known values.
 
-The `PR standard` workflow reads current PR metadata on opening, editing,
-reopening, pushes, and readiness for review. Invalid PRs receive a failing
-`PR standard` commit status and one bot comment listing corrections. Later runs
-update that comment; correcting the metadata changes it to a passing message.
-PRs remain open so authors can fix them. A main-branch ruleset requires this status
-before merging, including for administrators. It does not replace code review or CI.
+## Check before you open or edit a PR
 
-The workflow grants explicit contents-read, PR-write, issue-write, and status-write
-permissions to fetch metadata/files, update feedback, and publish statuses.
-It runs trusted base-branch scripts only, with no PR code execution or
-dependency installation. It publishes the status on the PR head SHA explicitly,
-so metadata edits can clear a failure without another commit. Operators can use
-the workflow's manual PR-number input to revalidate existing PRs or retry an API
-failure. Run `pnpm run test:pr-standard` to test the validator and bot behavior.
+Run the same validator locally, before `gh pr create` or `gh pr edit`. It needs
+only Node.js 22 (and `gh` for an existing PR). A draft is checked with the local
+branch's commits and changed files since the freshly fetched base branch; an
+existing PR is checked exactly as CI checks it, with its own files and commits:
+
+```bash
+node scripts/pr-preflight.mjs --title "chore(ci): ABC-123 short description" --body-file pr-body.md
+node scripts/pr-preflight.mjs --pr 42   # current metadata of an existing PR, through gh
+node scripts/pr-preflight.mjs           # the current branch's PR, through gh
+```
+
+In this repository, `pnpm run pr:check` (or `npm run pr:check --`) is the same
+command. From any other repository, run this repository's copy with
+`--repo .`, for example
+`node ~/code/.github/scripts/pr-preflight.mjs --repo . --title "..." --body-file pr-body.md`.
+`--base <ref>` overrides the base branch (default: origin's default branch). It
+exits 0 when the PR would pass, 1 with every problem listed, and 2 on a usage
+error.
+
+## How the check runs
+
+The organization ruleset requires the `Org PR standard` workflow from
+FantasticDevHQ/.github on every repository. It is the only PR metadata check:
+repositories do not add their own `PR standard` workflow, so each PR event
+starts one UbiCloud VM rather than two or three. It reads the current title,
+description, changed files and commits, runs the validator, and fails with
+every problem listed in the job summary. It runs plain Node.js with no
+dependency installation, never checks out PR code, and has a read-only token.
+A newer event for the same PR cancels a run still in progress
+(`cancel-in-progress: true`).
+
+GitHub does not start ruleset-required workflows when only a title or
+description changes, so each repository also has the `PR standard re-run`
+workflow. On such an edit it re-runs the latest `Org PR standard` run for the PR
+head; newer edits cancel an older re-run. See
+[How the standards are enforced](enforcement.md).
 
 ## CI compute
 
-The metadata job uses `ubicloud-standard-2-ubuntu-2404`, the repository's default
-Linux UbiCloud runner. Existing test and deployment jobs keep their configured
-UbiCloud sizes. GitHub Actions schedules these workflows; repository Actions and
-the UbiCloud integration's repository access must both remain enabled. A queued
-job without a runner calls for checking integration access, not changing providers.
+PR metadata jobs use `ubicloud-standard-2-ubuntu-2404`. GitHub Actions
+schedules these workflows; repository Actions and the UbiCloud integration's
+repository access must both remain enabled. A queued job without a runner
+calls for checking integration access, not changing providers. Verify the
+actual job's labels, runner name/ID and terminal result through the Actions
+jobs API before describing it as a successful UbiCloud run.
 
-`pull_request_target` loads the workflow and trusted checkout from the PR's base
-branch. A runner-label migration therefore takes effect for automatic metadata
-checks after it reaches that base. Before merge, a maintainer can dispatch the
-metadata workflow from the reviewed migration branch against an existing PR to
-verify the new runner. After merge, dispatch from main to confirm the normal path.
-Verify the actual job's labels, runner name/ID and terminal result through the
-Actions jobs API before describing it as a successful UbiCloud run. Metadata
-validation keeps its existing permissions, five-minute bound and trusted-code
-checkout; it never runs a PR's untrusted head with write permissions.
-
-Metadata bodies accept LF, CRLF and lone CR line endings. If the metadata API or
-feedback update fails after the head is known, the enforcer attempts a failure
-status and rethrows the original error even if status publication also fails.
+Metadata bodies accept LF, CRLF and lone CR line endings.
 
 ## Required repository and isolation statuses
 
@@ -206,11 +219,12 @@ Deployment callers reuse the same bridge. The Convex lifecycle workflow emits
 passes; it is not a backend-free placeholder.
 
 The owner coordinates branch settings separately. Preserve existing review and
-status rules while requiring the exact contexts `PR standard`,
-`Repository quality gates`, and `Real app backend isolation` on the integration
+status rules while requiring the exact contexts
+`Repository quality gates` and `Real app backend isolation` on the integration
 branch after those contexts are active. Read back the rule and GitHub App identity
-through the API; workflow names alone do not prove branch protection. The metadata
-write-token workflow continues to execute only trusted base code. No macOS runner
+through the API; workflow names alone do not prove branch protection. The
+organization ruleset already requires `Org PR standard`; do not require a
+repository-level PR metadata context as well. No macOS runner
 is required; local Mac compatibility remains a separate verification item.
 
 The bridge also preserves the existing required `Static checks` context through

@@ -44,3 +44,8 @@ test("the org workflow is read-only and runs only trusted code from this reposit
   assert.match(workflow, /repository: FantasticDevHQ\/\.github/);
   assert.doesNotMatch(workflow, /pull_request_target/);
 });
+
+test("a failure report points authors at the local pre-PR check", async () => {
+  const bad = await checkPullRequest({ api: api({ ...good, number: 9, body: "" }, []), number: 1 });
+  assert.match(report(bad), /node scripts\/pr-preflight\.mjs --repo <this repository> --pr 9/);
+});

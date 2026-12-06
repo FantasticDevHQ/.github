@@ -1,7 +1,9 @@
 # Required on every FantasticDevHQ repository by the organization ruleset
 # "PR standard". It runs in the target repository but executes only this
 # repository's trusted validator, with a read-only token. A failing run blocks
-# the merge and explains every problem in the job summary.
+# the merge and explains every problem in the job summary. It is the only
+# PR metadata check: repositories must not add their own copy, so each PR event
+# starts one UbiCloud VM, and it installs no dependencies (plain Node.js).
 name: Org PR standard
 on:
   pull_request:
@@ -10,6 +12,10 @@ on:
 permissions:
   contents: read
   pull-requests: read
+# A newer event for the same pull request supersedes a run still in progress.
+concurrency:
+  group: org-pr-standard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   pr-standard:
     name: Org PR standard
