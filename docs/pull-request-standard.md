@@ -142,6 +142,18 @@ Backend,
 package, and CI changes can use test results, logs, or API output. Do not commit
 evidence files to the repository or use them as developer documentation.
 
+When the PR's base branch has a GitHub merge queue enabled (detected via the
+branch rules API), `Org PR standard` still validates every other rule on
+`pull_request` — including the `UI changes: Yes` / `UI changes: No` declaration
+— and emits a notice instead of failing when UI screenshots or video are not
+yet attached, so E2E workflows can produce visual evidence first. On
+`merge_group` (in the merge queue), `Org PR standard` resolves every pull
+request in the queue entry and requires uploaded screenshots and/or video when
+UI changes are declared or detected, blocking the merge if visual evidence is
+still missing. Repositories without a merge queue (or when branch rules cannot
+be read, failing closed) require UI screenshots/video directly on
+`pull_request`.
+
 In Agent, use these fields:
 
 ```markdown

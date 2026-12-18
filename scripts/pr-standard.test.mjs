@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validatePullRequest } from "./pr-standard.mjs";
+import { validatePullRequest, validatePullRequestWithNotices } from "./pr-standard.mjs";
 
 const title = "ci(github): JIF-65 enforce PR standards";
 const body = `## Summary
@@ -433,4 +433,52 @@ test("GitHub issue references do not replace required Linear declarations", () =
     [commit("ci: add validator\n\nRefs JIF-65")],
   );
   assert.ok(errors.some((error) => error.includes("missing JIF-65")), errors.join("\n"));
+});
+
+test("deferring UI evidence still enforces UI declaration and non-UI rules while emitting a notice", () => {
+  const uiBody = body.replace("UI changes: No", "UI changes: Yes");
+  const deferred = validatePullRequestWithNotices(
+    { title, body: uiBody },
+    ["apps/web/src/App.tsx"],
+    [],
+    { requireUiEvidence: false },
+  );
+  assert.deepEqual(deferred.errors, []);
+  assert.equal(deferred.notices.length, 1);
+  assert.match(deferred.notices[0], /merge queue/i);
+
+  // When UI evidence is already present, no notice is emitted.
+  const withScreenshot = uiBody.replace(
+    "## Agent",
+    "- Screenshot: ![Updated flow](https://github.com/user-attachments/assets/screenshot-123)\n## Agent",
+  );
+  const complete = validatePullRequestWithNotices(
+    { title, body: withScreenshot },
+    ["apps/web/src/App.tsx"],
+    [],
+    { requireUiEvidence: false },
+  );
+  assert.deepEqual(complete.errors, []);
+  assert.deepEqual(complete.notices, []);
+
+  // Missing `UI changes: Yes/No` declaration still fails even when UI evidence is deferred.
+  const missingDeclaration = validatePullRequestWithNotices(
+    { title, body: body.replace("UI changes: No", "") },
+    ["apps/web/src/App.tsx"],
+    [],
+    { requireUiEvidence: false },
+  );
+  assert.ok(
+    missingDeclaration.errors.some((error) => error.includes("UI changes: Yes")),
+  );
+  assert.equal(missingDeclaration.notices.length, 1);
+
+  // Non-UI rules (e.g. title, Agent) still fail when UI evidence is deferred.
+  const badTitle = validatePullRequestWithNotices(
+    { title: "bad title", body: uiBody },
+    ["apps/web/src/App.tsx"],
+    [],
+    { requireUiEvidence: false },
+  );
+  assert.ok(badTitle.errors.some((error) => error.includes("type(scope)")));
 });

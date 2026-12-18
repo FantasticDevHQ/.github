@@ -1,15 +1,44 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { checkPullRequest, report } from "./org-pr-check.mjs";
+import {
+  checkEvent,
+  checkPullRequest,
+  hasMergeQueue,
+  report,
+  resolveMergeGroupPullRequests,
+} from "./org-pr-check.mjs";
 
 const good = {
+  number: 1,
+  state: "open",
+  base: { ref: "main" },
   title: "docs: update readme",
   user: { login: "someone" },
   body: "## Summary\nUpdate docs.\nNo ticket: typo fix\n## What\nFix a typo.\n## Why\nIt was wrong.\n## Evidence\nUI changes: No\n```text\nchecks passed\n```\n## Agent\n- Agent: Codex\n- Session/thread ID: s1",
 };
-const api = (pr, commits) => async (path) =>
-  path.endsWith("/1") ? pr : path.includes("/files") ? [] : commits;
+const uiPrWithoutMedia = {
+  ...good,
+  number: 418,
+  title: "feat(ui): CPW-513 add preview banner",
+  body: good.body
+    .replace("No ticket: typo fix", "Fixes CPW-513")
+    .replace("UI changes: No", "UI changes: Yes"),
+};
+const uiPrWithMedia = {
+  ...uiPrWithoutMedia,
+  body: uiPrWithoutMedia.body.replace(
+    "## Agent",
+    "- Screenshot: ![Preview banner](https://github.com/user-attachments/assets/abc-123)\n## Agent",
+  ),
+};
+
+const api = (pr, commits, files = []) => async (path) =>
+  path.endsWith(`/${pr.number ?? 1}`)
+    ? pr
+    : path.includes("/files")
+      ? files
+      : commits;
 
 test("passes a conforming PR and fails a non-conforming one with an explanation", async () => {
   const ok = await checkPullRequest({ api: api(good, [{ sha: "a", commit: { message: "docs: x\n\nNo-ticket: typo" } }]), number: 1 });
@@ -36,16 +65,252 @@ test("the required org check accepts title and Summary linkage without commit fo
   assert.deepEqual(result.errors, []);
 });
 
-test("the org workflow is read-only and runs only trusted code from this repository", async () => {
+test("the org workflow is read-only, triggers on pull_request and merge_group, and runs only trusted code", async () => {
   const workflow = await readFile(new URL("../.github/workflows/org-pr-standard.yml", import.meta.url), "utf8");
   assert.match(workflow, /contents: read/);
   assert.match(workflow, /pull-requests: read/);
   assert.doesNotMatch(workflow, /: write/);
   assert.match(workflow, /repository: FantasticDevHQ\/\.github/);
   assert.doesNotMatch(workflow, /pull_request_target/);
+  assert.match(workflow, /^\s*pull_request:/m);
+  assert.match(workflow, /^\s*merge_group:/m);
 });
 
 test("a failure report points authors at the local pre-PR check", async () => {
-  const bad = await checkPullRequest({ api: api({ ...good, number: 9, body: "" }, []), number: 1 });
+  const bad = await checkPullRequest({ api: api({ ...good, number: 9, body: "" }, []), number: 9 });
   assert.match(report(bad), /node scripts\/pr-preflight\.mjs --repo <this repository> --pr 9/);
+});
+
+test("hasMergeQueue detects merge_queue rules and fails closed on errors or missing branch", async () => {
+  const enabled = await hasMergeQueue({
+    api: async (path) => {
+      assert.equal(path, "/rules/branches/release/v1%20beta?per_page=100&page=1");
+      return [{ type: "pull_request" }, { type: "merge_queue" }];
+    },
+    branch: "release/v1 beta",
+  });
+  assert.deepEqual(enabled, { enabled: true });
+
+  const disabled = await hasMergeQueue({
+    api: async () => [{ type: "pull_request" }, { type: "workflows" }],
+    branch: "main",
+  });
+  assert.deepEqual(disabled, { enabled: false });
+
+  const apiFailure = await hasMergeQueue({
+    api: async () => {
+      throw new Error("GitHub GET /rules/branches/main failed: 403");
+    },
+    branch: "main",
+  });
+  assert.equal(apiFailure.enabled, false);
+  assert.match(apiFailure.fallbackReason, /403/);
+  assert.match(apiFailure.fallbackReason, /failing closed/i);
+
+  const unexpected = await hasMergeQueue({
+    api: async () => ({ message: "unexpected object" }),
+    branch: "main",
+  });
+  assert.equal(unexpected.enabled, false);
+  assert.match(unexpected.fallbackReason, /failing closed/i);
+
+  const missingBranch = await hasMergeQueue({
+    api: async () => {
+      throw new Error("should not be called");
+    },
+    branch: "",
+  });
+  assert.equal(missingBranch.enabled, false);
+  assert.match(missingBranch.fallbackReason, /failing closed/i);
+});
+
+test("pull_request on a merge-queue repo defers missing UI media with a notice while still enforcing other rules", async () => {
+  const mockApi = (pr) => async (path) => {
+    if (path.startsWith("/rules/branches/main")) return [{ type: "merge_queue" }];
+    if (path === `/pulls/${pr.number}`) return pr;
+    if (path.includes("/files")) return [{ filename: "apps/web/src/Banner.tsx" }];
+    if (path.includes("/commits")) return [{ sha: "a", commit: { message: "feat(ui): banner (CPW-513)" } }];
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const deferred = await checkEvent({
+    api: mockApi(uiPrWithoutMedia),
+    eventName: "pull_request",
+    event: { pull_request: { number: 418, base: { ref: "main" } } },
+  });
+  assert.equal(deferred.mergeQueueEnabled, true);
+  assert.deepEqual(deferred.errors, []);
+  assert.equal(deferred.notices.length, 1);
+  assert.match(deferred.notices[0], /merge queue/i);
+  assert.match(report(deferred), /PR standard passed/);
+  assert.match(report(deferred), /### Notices/);
+
+  // Still fails on non-UI rules (missing UI declaration, bad title) even with merge queue enabled.
+  const badPr = {
+    ...uiPrWithoutMedia,
+    title: "bad title",
+    body: uiPrWithoutMedia.body.replace("UI changes: Yes", ""),
+  };
+  const failed = await checkEvent({
+    api: mockApi(badPr),
+    eventName: "pull_request",
+    event: { pull_request: { number: 418, base: { ref: "main" } } },
+  });
+  assert.ok(failed.errors.some((e) => e.includes("type(scope)")));
+  assert.ok(failed.errors.some((e) => e.includes("UI changes: Yes")));
+
+  // Passes with no notices once UI screenshots/video are attached.
+  const complete = await checkEvent({
+    api: mockApi(uiPrWithMedia),
+    eventName: "pull_request",
+    event: { pull_request: { number: 418, base: { ref: "main" } } },
+  });
+  assert.deepEqual(complete.errors, []);
+  assert.deepEqual(complete.notices, []);
+});
+
+test("pull_request on a non-merge-queue repo still requires UI screenshots/video immediately", async () => {
+  const mockApi = async (path) => {
+    if (path.startsWith("/rules/branches/main")) return [{ type: "pull_request" }];
+    if (path === "/pulls/418") return uiPrWithoutMedia;
+    if (path.includes("/files")) return [{ filename: "apps/web/src/Banner.tsx" }];
+    if (path.includes("/commits")) return [];
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const result = await checkEvent({
+    api: mockApi,
+    eventName: "pull_request",
+    event: { pull_request: { number: 418, base: { ref: "main" } } },
+  });
+  assert.equal(result.mergeQueueEnabled, false);
+  assert.ok(result.errors.some((e) => e.includes("UI changes require screenshots")));
+  assert.deepEqual(result.notices, []);
+});
+
+test("pull_request fails closed when merge-queue detection fails", async () => {
+  const mockApi = async (path) => {
+    if (path.startsWith("/rules/branches/main"))
+      throw new Error("GitHub GET /rules/branches/main failed: 403");
+    if (path === "/pulls/418") return uiPrWithoutMedia;
+    if (path.includes("/files")) return [{ filename: "apps/web/src/Banner.tsx" }];
+    if (path.includes("/commits")) return [];
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const result = await checkEvent({
+    api: mockApi,
+    eventName: "pull_request",
+    event: { pull_request: { number: 418, base: { ref: "main" } } },
+  });
+  assert.equal(result.mergeQueueEnabled, false);
+  assert.ok(result.errors.some((e) => e.includes("UI changes require screenshots")));
+  assert.ok(result.notices.some((n) => /failing closed/i.test(n)));
+});
+
+test("merge_group enforces UI screenshots/video and blocks when missing", async () => {
+  const makeApi = (pr) => async (path) => {
+    if (path === "/compare/base123...head456") {
+      return {
+        commits: [
+          { sha: "head456", commit: { message: `${pr.title} (#418)` }, parents: [{ sha: "base123" }] },
+        ],
+      };
+    }
+    if (path === "/pulls/418") return pr;
+    if (path.includes("/files")) return [{ filename: "apps/web/src/Banner.tsx" }];
+    if (path.includes("/commits")) return [];
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const event = {
+    merge_group: {
+      head_ref: "refs/heads/gh-readonly-queue/main/pr-418-base123",
+      base_sha: "base123",
+      head_sha: "head456",
+    },
+  };
+
+  const failed = await checkEvent({
+    api: makeApi(uiPrWithoutMedia),
+    eventName: "merge_group",
+    event,
+  });
+  assert.equal(failed.eventType, "merge_group");
+  assert.ok(failed.errors.some((e) => e.includes("PR #418") && e.includes("UI changes require screenshots")));
+  const failText = report(failed);
+  assert.match(failText, /PR standard failed \(merge queue\)/);
+  assert.match(failText, /PR #418 \(@someone\)/);
+
+  const passed = await checkEvent({
+    api: makeApi(uiPrWithMedia),
+    eventName: "merge_group",
+    event,
+  });
+  assert.deepEqual(passed.errors, []);
+  const passText = report(passed);
+  assert.match(passText, /PR standard passed \(merge queue\)/);
+  assert.match(passText, /#418/);
+});
+
+test("merge_group validates all open PRs in a batch and ignores closed PRs or issue numbers in commit subjects", async () => {
+  const secondPr = {
+    ...uiPrWithoutMedia,
+    number: 419,
+    user: { login: "alice" },
+  };
+  const closedPr = {
+    ...good,
+    number: 100,
+    state: "closed",
+  };
+  const mockApi = async (path) => {
+    if (path === "/compare/base123...head789") {
+      return {
+        commits: [
+          { sha: "c1", commit: { message: "feat(ui): first (#418)" }, parents: [{ sha: "base123" }] },
+          { sha: "c2", commit: { message: "feat(ui): second (#419)" }, parents: [{ sha: "c1" }] },
+          { sha: "c3", commit: { message: "revert: old (#100)" }, parents: [{ sha: "c2" }] },
+          { sha: "c4", commit: { message: "fix: issue ref (#999)" }, parents: [{ sha: "c3" }] },
+        ],
+      };
+    }
+    if (path === "/pulls/418") return uiPrWithMedia;
+    if (path === "/pulls/419") return secondPr;
+    if (path === "/pulls/100") return closedPr;
+    if (path === "/pulls/999") throw new Error("GitHub GET /pulls/999 failed: 404");
+    if (path.includes("/files")) return [{ filename: "apps/web/src/Banner.tsx" }];
+    if (path.includes("/commits")) return [];
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const result = await checkEvent({
+    api: mockApi,
+    eventName: "merge_group",
+    event: {
+      merge_group: {
+        head_ref: "refs/heads/gh-readonly-queue/main/pr-419-c1",
+        base_sha: "base123",
+        head_sha: "head789",
+      },
+    },
+  });
+  assert.deepEqual(
+    result.results.map((item) => item.pr.number),
+    [418, 419],
+  );
+  assert.ok(result.errors.every((e) => e.startsWith("PR #419:")));
+  assert.match(report(result), /PR #419 \(@alice\)/);
+  assert.doesNotMatch(report(result), /PR #418 \(@/);
+});
+
+test("resolveMergeGroupPullRequests fails closed when no PR can be resolved", async () => {
+  await assert.rejects(
+    () =>
+      resolveMergeGroupPullRequests({
+        api: async () => ({ commits: [] }),
+        mergeGroup: { head_ref: "refs/heads/unexpected", base_sha: "a", head_sha: "b" },
+      }),
+    /Could not resolve any pull request numbers/,
+  );
 });
