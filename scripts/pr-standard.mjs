@@ -216,9 +216,10 @@ function collectCommitTickets(commits) {
   return tickets;
 }
 
-function uiEvidenceErrors(text, files) {
+function uiEvidenceCheck(text, files, { requireUiEvidence = true } = {}) {
   text = outsideFences(text);
   const errors = [];
+  const notices = [];
   const declared = text.match(
     /^\s*(?:[-*]\s*)?UI changes:\s*(Yes|No)\s*$/im,
   )?.[1];
@@ -233,7 +234,7 @@ function uiEvidenceErrors(text, files) {
         path,
       ),
   );
-  if (declared?.toLowerCase() !== "yes" && !uiFiles) return errors;
+  if (declared?.toLowerCase() !== "yes" && !uiFiles) return { errors, notices };
   const screenshot = text.match(
     /^\s*(?:[-*]\s*)?Screenshot:\s*!\[[^\]\n]*\]\((https:\/\/[^\s)]+)\)/im,
   )?.[1];
@@ -250,20 +251,29 @@ function uiEvidenceErrors(text, files) {
       /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(
         url,
       ));
-  if (!uploaded(screenshot) && !uploaded(video))
-    errors.push(
-      "UI changes require screenshots and/or video uploaded through GitHub attachments, or a GitHub Actions artifact. In Evidence, include `Screenshot: ![description](https://github.com/user-attachments/assets/...)` and/or `Video: https://github.com/user-attachments/assets/...` (or `Video: https://github.com/<owner>/<repo>/actions/runs/<run>/artifacts/<id>`). At least one is required.",
-    );
-  return errors;
+  if (!uploaded(screenshot) && !uploaded(video)) {
+    if (requireUiEvidence) {
+      errors.push(
+        "UI changes require screenshots and/or video uploaded through GitHub attachments, or a GitHub Actions artifact. In Evidence, include `Screenshot: ![description](https://github.com/user-attachments/assets/...)` and/or `Video: https://github.com/user-attachments/assets/...` (or `Video: https://github.com/<owner>/<repo>/actions/runs/<run>/artifacts/<id>`). At least one is required.",
+      );
+    } else {
+      notices.push(
+        "UI screenshots/video are not attached yet. Because the base branch has a GitHub merge queue enabled, this check is passing on pull_request so E2E can produce visual evidence, but the merge queue (`merge_group`) will block merging until `Screenshot: ![description](https://github.com/user-attachments/assets/...)` and/or `Video: https://github.com/user-attachments/assets/...` (or a GitHub Actions artifact URL) is added to `## Evidence`.",
+      );
+    }
+  }
+  return { errors, notices };
 }
 
-export function validatePullRequest(
+export function validatePullRequestWithNotices(
   { title = "", body = "" },
   files = [],
   commits = [],
+  { requireUiEvidence = true } = {},
 ) {
   title ??= "";
   const errors = [];
+  const notices = [];
   if (!titlePattern.test(title.trim()))
     errors.push(
       "Use `type(scope): description` or `type: description`. A ticket ID is optional. Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert. Example: `fix(auth): correct session expiry`.",
@@ -286,13 +296,25 @@ export function validatePullRequest(
       errors.push(...agentErrors(matches[0].text));
     if (matches.length === 1 && name === "Summary")
       errors.push(...linkageErrors(matches[0].text, title, commitTickets));
-    if (matches.length === 1 && name === "Evidence")
-      errors.push(...uiEvidenceErrors(matches[0].text, files));
+    if (matches.length === 1 && name === "Evidence") {
+      const ui = uiEvidenceCheck(matches[0].text, files, { requireUiEvidence });
+      errors.push(...ui.errors);
+      notices.push(...ui.notices);
+    }
   }
   if (
     found.length === sections.length &&
     found.map((section) => section.name).join() !== sections.join()
   )
     errors.push("Order the sections: Summary, What, Why, Evidence, Agent.");
-  return errors;
+  return { errors, notices };
+}
+
+export function validatePullRequest(
+  pr,
+  files = [],
+  commits = [],
+  options = {},
+) {
+  return validatePullRequestWithNotices(pr, files, commits, options).errors;
 }
