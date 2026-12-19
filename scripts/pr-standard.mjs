@@ -241,11 +241,12 @@ function uiEvidenceCheck(text, files, { requireUiEvidence = true } = {}) {
   const video = text.match(
     /^\s*(?:[-*]\s*)?Video:[^\n]*?(https:\/\/[^\s)<>]+)/im,
   )?.[1];
-  // GitHub attachment uploads, or GitHub Actions artifacts (for example
-  // recordings from an end-to-end job), which headless agents can produce.
+  // GitHub attachment uploads, CI evidence uploads (ci-evidence.fantastic.dev),
+  // or GitHub Actions artifacts (for example recordings from an end-to-end job),
+  // which headless agents can produce.
   const uploaded = (url) =>
     !!url &&
-    (/^https:\/\/(github\.com\/user-attachments\/assets\/|(?:user-images|private-user-images)\.githubusercontent\.com\/)[^\s]+$/.test(
+    (/^https:\/\/(github\.com\/user-attachments\/assets\/|(?:user-images|private-user-images)\.githubusercontent\.com\/|ci-evidence\.fantastic\.dev\/)[^\s]+$/.test(
       url,
     ) ||
       /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+\/artifacts\/\d+$/.test(
@@ -254,11 +255,11 @@ function uiEvidenceCheck(text, files, { requireUiEvidence = true } = {}) {
   if (!uploaded(screenshot) && !uploaded(video)) {
     if (requireUiEvidence) {
       errors.push(
-        "UI changes require screenshots and/or video uploaded through GitHub attachments, or a GitHub Actions artifact. In Evidence, include `Screenshot: ![description](https://github.com/user-attachments/assets/...)` and/or `Video: https://github.com/user-attachments/assets/...` (or `Video: https://github.com/<owner>/<repo>/actions/runs/<run>/artifacts/<id>`). At least one is required.",
+        "UI changes require screenshots and/or video uploaded through GitHub attachments, https://ci-evidence.fantastic.dev/, or a GitHub Actions artifact. In Evidence, include `Screenshot: ![description](https://github.com/user-attachments/assets/...)` (or `https://ci-evidence.fantastic.dev/...`) and/or `Video: https://github.com/user-attachments/assets/...` (or `https://ci-evidence.fantastic.dev/...` / `https://github.com/<owner>/<repo>/actions/runs/<run>/artifacts/<id>`). At least one is required.",
       );
     } else {
       notices.push(
-        "UI screenshots/video are not attached yet. Because the base branch has a GitHub merge queue enabled, this check is passing on pull_request so E2E can produce visual evidence, but the merge queue (`merge_group`) will block merging until `Screenshot: ![description](https://github.com/user-attachments/assets/...)` and/or `Video: https://github.com/user-attachments/assets/...` (or a GitHub Actions artifact URL) is added to `## Evidence`.",
+        "UI screenshots/video are not attached yet. Because the base branch has a GitHub merge queue enabled, this check is passing on pull_request so E2E can produce visual evidence, but the merge queue (`merge_group`) will block merging until `Screenshot: ![description](https://github.com/user-attachments/assets/...)` (or `https://ci-evidence.fantastic.dev/...`) and/or `Video: https://github.com/user-attachments/assets/...` (or `https://ci-evidence.fantastic.dev/...` / a GitHub Actions artifact URL) is added to `## Evidence`.",
       );
     }
   }

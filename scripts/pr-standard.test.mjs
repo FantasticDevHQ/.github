@@ -399,6 +399,44 @@ test("accepts a GitHub Actions artifact as UI video evidence", () => {
     );
 });
 
+test("accepts ci-evidence.fantastic.dev URLs for UI screenshots and video", () => {
+  const uiBody = body.replace("UI changes: No", "UI changes: Yes");
+  const withMedia = (line) => uiBody.replace("## Agent", `${line}\n## Agent`);
+
+  assert.deepEqual(
+    validatePullRequest({
+      title,
+      body: withMedia(
+        "- Screenshot: ![Preview banner](https://ci-evidence.fantastic.dev/clipwishes/pr-418/banner.png)",
+      ),
+    }),
+    [],
+  );
+  assert.deepEqual(
+    validatePullRequest({
+      title,
+      body: withMedia(
+        "- Video: https://ci-evidence.fantastic.dev/clipwishes/pr-418/flow.webm",
+      ),
+    }),
+    [],
+  );
+
+  for (const bad of [
+    "- Screenshot: ![Empty](https://ci-evidence.fantastic.dev/)",
+    "- Screenshot: ![Insecure](http://ci-evidence.fantastic.dev/clipwishes/pr-418/banner.png)",
+    "- Screenshot: ![Spoofed](https://ci-evidence.fantastic.dev.evil.com/banner.png)",
+    "- Video: https://evil-ci-evidence.fantastic.dev/flow.webm",
+  ]) {
+    assert.ok(
+      validatePullRequest({ title, body: withMedia(bad) }).some((error) =>
+        error.includes("UI changes require"),
+      ),
+      bad,
+    );
+  }
+});
+
 test("outside contributors can reference GitHub issues instead of Linear tickets", () => {
   const noTitleTicket = "fix(cli): handle missing config file";
   for (const declaration of [
