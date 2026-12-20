@@ -4,6 +4,7 @@
 // check so GitHub blocks the merge. It never writes to the repository.
 import { appendFile, readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { createGitHubApi, GitHubUnavailableError } from "./github-api.mjs";
 import { validatePullRequestWithNotices } from "./pr-standard.mjs";
 
 const STANDARD =
@@ -45,6 +46,8 @@ export async function hasMergeQueue({ api, branch }) {
       fallbackReason: `Branch rules pagination limit reached for \`${branch}\`; failing closed and requiring UI screenshots/video on pull_request.`,
     };
   } catch (error) {
+    // Requiring screenshots here would blame the PR for GitHub's own trouble.
+    if (error instanceof GitHubUnavailableError) throw error;
     return {
       enabled: false,
       fallbackReason: `Could not read branch rules for \`${branch}\` (${error.message}); failing closed and requiring UI screenshots/video on pull_request.`,
@@ -162,7 +165,11 @@ export async function checkEvent({ api, eventName, event }) {
       try {
         pr = await api(`/pulls/${number}`);
       } catch (error) {
-        if (number !== primaryNumber && /\b404\b/.test(String(error?.message)))
+        if (
+          number !== primaryNumber &&
+          !(error instanceof GitHubUnavailableError) &&
+          /\b404\b/.test(String(error?.message))
+        )
           continue;
         throw error;
       }
@@ -250,18 +257,19 @@ async function main() {
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, "utf8"));
   const eventName = process.env.GITHUB_EVENT_NAME;
   const root = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}`;
-  const api = async (path) => {
-    const response = await fetch(`${root}${path}`, {
-      headers: {
-        authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-        accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-    });
-    if (!response.ok) throw new Error(`GitHub GET ${path} failed: ${response.status}`);
-    return response.json();
-  };
-  const result = await checkEvent({ api, eventName, event });
+  const request = createGitHubApi({ root, token: process.env.GITHUB_TOKEN });
+  const api = (path) => request("GET", path);
+  let result;
+  try {
+    result = await checkEvent({ api, eventName, event });
+  } catch (error) {
+    if (!(error instanceof GitHubUnavailableError)) throw error;
+    if (process.env.GITHUB_STEP_SUMMARY)
+      await appendFile(process.env.GITHUB_STEP_SUMMARY, `## GitHub did not answer\n\n${error.message}\n`);
+    console.log(`::error title=GitHub did not answer::${error.message}`);
+    process.exitCode = 1;
+    return;
+  }
   if (result.skipped) {
     console.log("Not a pull_request or merge_group event; nothing to check.");
     return;
