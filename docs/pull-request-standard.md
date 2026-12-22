@@ -230,3 +230,23 @@ is required; local Mac compatibility remains a separate verification item.
 The bridge also preserves the existing required `Static checks` context through
 a fail-closed dependency on the genuine reusable static job. This prevents a
 workflow composition change from stranding an existing branch requirement.
+
+## Trusted compatibility contexts
+
+The organization-required workflow keeps one read-only UbiCloud job. For public
+pi-fleet, convex-sandbox and t3-linear-fleet, its display name is
+`Validate PR metadata` to match their existing requirements. It combines the
+canonical validator with the unchanged validator checked out from the consuming
+repository's protected default branch. Other repositories retain `Org PR standard`.
+The organization rule binds the workflow repository/path/ref; a same-named job in
+PR-controlled YAML does not substitute for that required workflow. No event-policy
+exception or merge-rule change is part of this adapter.
+
+The adapter rejects incomplete inventories, source drift and metadata changes
+during its reads. Title/body edits alone do not trigger ruleset workflows; ask a
+maintainer to rerun the current-head required workflow after correcting metadata.
+These checks do not provide atomic metadata freshness at merge. The three legacy
+targets fail closed on merge-group events until queue validation is implemented;
+other repositories retain their existing non-PR-event handling. Platform proof
+of the exact context, App identity and trusted checkout SHAs is required before
+treating the adapter as an unblocker.
