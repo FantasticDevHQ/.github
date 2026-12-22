@@ -2,7 +2,8 @@
 # "PR standard". It runs in the target repository but executes only this
 # repository's trusted validator, with a read-only token. A failing run blocks
 # the merge and explains every problem in the job summary. It is the only
-# PR metadata check: repositories must not add their own copy, so each PR event
+# PR metadata check. Three legacy contexts also use their protected local
+# validators in this same trusted job. Each PR event
 # starts one UbiCloud VM, and it installs no dependencies (plain Node.js).
 name: Org PR standard
 on:
@@ -18,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   pr-standard:
-    name: Org PR standard
+    name: ${{ github.event.repository.visibility == 'public' && contains(fromJSON('["FantasticDevHQ/pi-fleet","FantasticDevHQ/convex-sandbox","FantasticDevHQ/t3-linear-fleet"]'), github.repository) && 'Validate PR metadata' || 'Org PR standard' }}
     runs-on: ubicloud-standard-2-ubuntu-2404
     # The script tries again for up to 5 minutes while GitHub gives server errors.
     timeout-minutes: 8
@@ -28,6 +29,14 @@ jobs:
           repository: FantasticDevHQ/.github
           ref: main
           path: standard
+          persist-credentials: false
+      - name: Check out the protected repository validator
+        if: ${{ github.event.repository.visibility == 'public' && contains(fromJSON('["FantasticDevHQ/pi-fleet","FantasticDevHQ/convex-sandbox","FantasticDevHQ/t3-linear-fleet"]'), github.repository) }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          path: local-validator
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
