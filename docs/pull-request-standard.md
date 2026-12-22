@@ -113,16 +113,19 @@ Reviewers assess those details.
 
 In Evidence, explicitly declare `UI changes: Yes` or `UI changes: No`.
 UI changes require screenshots and/or video of the affected flow, uploaded
-through GitHub attachments or published as a GitHub Actions artifact (for
-example a recording from an end-to-end job, which agents without a browser can
-produce). At least one is required; both are welcome when useful.
+through GitHub attachments, published to `https://ci-evidence.fantastic.dev/`,
+or published as a GitHub Actions artifact (for example a recording from an
+end-to-end job, which agents without a browser can produce). At least one is
+required; both are welcome when useful.
 Embed screenshots inline and label the proof fields you include:
 
 ```markdown
 UI changes: Yes
 
 - Screenshot: ![Affected flow](https://github.com/user-attachments/assets/UPLOAD_ID)
+- Screenshot: ![Affected flow](https://ci-evidence.fantastic.dev/REPO/PR/screenshot.png)
 - Video: https://github.com/user-attachments/assets/RECORDING_ID
+- Video: https://ci-evidence.fantastic.dev/REPO/PR/recording.webm
 - Video: https://github.com/OWNER/REPO/actions/runs/RUN_ID/artifacts/ARTIFACT_ID
 ```
 
@@ -135,12 +138,25 @@ reference to the attachment URL.
 The validator inspects changed frontend files, styles, markup, and image assets,
 excluding tests and fixtures. Detected UI files require visual proof even
 if the declaration says No. Declare Yes for UI changes in other file types too,
-such as server-rendered templates in backend code. Use GitHub upload or Actions artifact URLs.
+such as server-rendered templates in backend code. Use GitHub upload,
+`https://ci-evidence.fantastic.dev/`, or Actions artifact URLs.
 Reviewers verify the media actually demonstrate
 the affected flow; the validator checks references, not image or video contents.
 Backend,
 package, and CI changes can use test results, logs, or API output. Do not commit
 evidence files to the repository or use them as developer documentation.
+
+When the PR's base branch has a GitHub merge queue enabled (detected via the
+branch rules API), `Org PR standard` still validates every other rule on
+`pull_request` — including the `UI changes: Yes` / `UI changes: No` declaration
+— and emits a notice instead of failing when UI screenshots or video are not
+yet attached, so E2E workflows can produce visual evidence first. On
+`merge_group` (in the merge queue), `Org PR standard` resolves every pull
+request in the queue entry and requires uploaded screenshots and/or video when
+UI changes are declared or detected, blocking the merge if visual evidence is
+still missing. Repositories without a merge queue (or when branch rules cannot
+be read, failing closed) require UI screenshots/video directly on
+`pull_request`.
 
 In Agent, use these fields:
 

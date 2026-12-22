@@ -21,7 +21,8 @@ jobs:
   pr-standard:
     name: ${{ github.event.repository.visibility == 'public' && contains(fromJSON('["FantasticDevHQ/pi-fleet","FantasticDevHQ/convex-sandbox","FantasticDevHQ/t3-linear-fleet"]'), github.repository) && 'Validate PR metadata' || 'Org PR standard' }}
     runs-on: ubicloud-standard-2-ubuntu-2404
-    timeout-minutes: 5
+    # The script tries again for up to 5 minutes while GitHub gives server errors.
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
