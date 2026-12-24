@@ -4,7 +4,7 @@
 # the merge and explains every problem in the job summary. It is the only
 # PR metadata check. Three legacy contexts also use their protected local
 # validators in this same trusted job. Each PR event
-# starts one UbiCloud VM, and it installs no dependencies (plain Node.js).
+# starts one self-hosted-ci runner job, and it installs no dependencies (plain Node.js).
 name: Org PR standard
 on:
   pull_request:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   pr-standard:
     name: ${{ github.event.repository.visibility == 'public' && contains(fromJSON('["FantasticDevHQ/pi-fleet","FantasticDevHQ/convex-sandbox","FantasticDevHQ/t3-linear-fleet"]'), github.repository) && 'Validate PR metadata' || 'Org PR standard' }}
-    runs-on: ubicloud-standard-2-ubuntu-2404
+    runs-on: self-hosted-ci
     # The script tries again for up to 5 minutes while GitHub gives server errors.
     timeout-minutes: 8
     steps:

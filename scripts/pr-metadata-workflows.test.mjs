@@ -1,5 +1,5 @@
 // Contract for every PR metadata workflow: one validation per PR event, newer
-// events cancel superseded runs, UbiCloud only, and no dependency installation.
+// events cancel superseded runs, self-hosted-ci only, and no dependency installation.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -18,13 +18,13 @@ test("metadata is validated by the org check alone, with no repository duplicate
 });
 
 for (const path of METADATA) {
-  test(`${path} cancels superseded runs, runs on UbiCloud and installs nothing`, () => {
+  test(`${path} cancels superseded runs, runs on self-hosted-ci and installs nothing`, () => {
     const workflow = read(path);
     assert.match(workflow, /^concurrency:\n {2}group: \S+\$\{\{ github\.event\.pull_request\.number[^\n]*\n {2}cancel-in-progress: true$/m);
     assert.doesNotMatch(workflow, /cancel-in-progress: false/);
     const runners = [...workflow.matchAll(/runs-on: (\S+)/g)].map((match) => match[1]);
     assert.ok(runners.length);
-    for (const runner of runners) assert.match(runner, /^ubicloud-/);
+    for (const runner of runners) assert.equal(runner, "self-hosted-ci");
     assert.doesNotMatch(workflow, /\b(pnpm|npm|yarn|bun|corepack|npx)\b/);
     assert.doesNotMatch(workflow, /cache:/);
     for (const [, command] of workflow.matchAll(/- run: ([^\n]+)/g)) assert.match(command, /^node standard\/scripts\/[\w-]+\.mjs$/);
