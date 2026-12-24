@@ -201,7 +201,7 @@ error.
 The organization ruleset requires the `Org PR standard` workflow from
 FantasticDevHQ/.github on every repository. It is the only PR metadata check:
 repositories do not add their own `PR standard` workflow, so each PR event
-starts one UbiCloud VM rather than two or three. It reads the current title,
+starts one `self-hosted-ci` runner job rather than two or three. It reads the current title,
 description, changed files and commits, runs the validator, and fails with
 every problem listed in the job summary. It runs plain Node.js with no
 dependency installation, never checks out PR code, and has a read-only token.
@@ -216,12 +216,12 @@ head; newer edits cancel an older re-run. See
 
 ## CI compute
 
-PR metadata jobs use `ubicloud-standard-2-ubuntu-2404`. GitHub Actions
-schedules these workflows; repository Actions and the UbiCloud integration's
-repository access must both remain enabled. A queued job without a runner
-calls for checking integration access, not changing providers. Verify the
+PR metadata jobs use `self-hosted-ci` (org-level self-hosted ephemeral Linux x64
+runners). GitHub Actions schedules these workflows; repository Actions and the
+org runner pool must remain available. A queued job without a runner calls for
+checking the org runner pool, not silently switching providers. Verify the
 actual job's labels, runner name/ID and terminal result through the Actions
-jobs API before describing it as a successful UbiCloud run.
+jobs API before describing it as a successful run.
 
 Metadata bodies accept LF, CRLF and lone CR line endings.
 
@@ -249,7 +249,7 @@ workflow composition change from stranding an existing branch requirement.
 
 ## Trusted compatibility contexts
 
-The organization-required workflow keeps one read-only UbiCloud job. For public
+The organization-required workflow keeps one read-only `self-hosted-ci` job. For public
 pi-fleet, convex-sandbox and t3-linear-fleet, its display name is
 `Validate PR metadata` to match their existing requirements. It combines the
 canonical validator with the unchanged validator checked out from the consuming

@@ -4,7 +4,7 @@ The public profile is `profile/README.md`. Use absolute image URLs because GitHu
 
 ## Checks and CI
 
-Run `node scripts/check.mjs` with Node.js 22 or newer. No dependency installation is needed. CI runs on UbiCloud with `ubicloud-standard-2-ubuntu-2404`. GitHub Actions schedules the jobs; the UbiCloud integration must have access to this repository. Check actual job labels and runner names before claiming a UbiCloud pass.
+Run `node scripts/check.mjs` with Node.js 22 or newer. No dependency installation is needed. CI runs on org-level self-hosted ephemeral Linux x64 runners (`self-hosted-ci`). GitHub Actions schedules the jobs; check actual job labels and runner names before claiming a pass.
 
 PRs follow [the shared standard](pull-request-standard.md). Before opening or editing a PR, run `node scripts/pr-preflight.mjs --title "..." --body-file pr-body.md` (or `--pr <number>` for an existing PR). The organization ruleset's `Org PR standard` check is the only metadata check, here and in every other repository; this repository has no separate `PR standard` workflow. The validator was copied from JibHQ/jib-factory at `89bebabdf024f9124ec0166f52f6e9217a7c7610`.
 

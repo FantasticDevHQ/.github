@@ -65,7 +65,7 @@ test("the re-run workflow runs only trusted code and only on title or descriptio
   assert.match(workflow, /persist-credentials: false/);
   assert.doesNotMatch(workflow, /github\.event\.pull_request\.head/);
   assert.match(workflow, /actions: write\n\s+contents: read\n\s+pull-requests: read\n/);
-  assert.match(workflow, /ubicloud-standard-2-ubuntu-2404/);
+  assert.match(workflow, /runs-on: self-hosted-ci/);
 });
 
 test("ignores a newer same-named decoy workflow that a pull request could add", async () => {
