@@ -18,13 +18,15 @@ test("metadata is validated by the org check alone, with no repository duplicate
 });
 
 for (const path of METADATA) {
-  test(`${path} cancels superseded runs, runs on UbiCloud and installs nothing`, () => {
+  test(`${path} cancels superseded runs, uses approved runners and installs nothing`, () => {
     const workflow = read(path);
     assert.match(workflow, /^concurrency:\n {2}group: \S+\$\{\{ github\.event\.pull_request\.number[^\n]*\n {2}cancel-in-progress: true$/m);
     assert.doesNotMatch(workflow, /cancel-in-progress: false/);
-    const runners = [...workflow.matchAll(/runs-on: (\S+)/g)].map((match) => match[1]);
+    const runners = [...workflow.matchAll(/runs-on: ([^\n]+)/g)].map((match) => match[1].trim());
     assert.ok(runners.length);
-    for (const runner of runners) assert.match(runner, /^ubicloud-/);
+    for (const runner of runners) {
+      assert.match(runner, /^(?:ubuntu-24\.04|\$\{\{ github\.event\.repository\.visibility == 'public' && 'ubuntu-24\.04' \|\| 'ubicloud-standard-2-ubuntu-2404' \}\})$/);
+    }
     assert.doesNotMatch(workflow, /\b(pnpm|npm|yarn|bun|corepack|npx)\b/);
     assert.doesNotMatch(workflow, /cache:/);
     for (const [, command] of workflow.matchAll(/- run: ([^\n]+)/g)) assert.match(command, /^node standard\/scripts\/[\w-]+\.mjs$/);
