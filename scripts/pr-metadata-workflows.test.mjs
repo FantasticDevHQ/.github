@@ -29,6 +29,7 @@ for (const path of METADATA) {
     }
     assert.doesNotMatch(workflow, /\b(pnpm|npm|yarn|bun|corepack|npx)\b/);
     assert.doesNotMatch(workflow, /cache:/);
+    assert.match(workflow, /!github\.event\.pull_request\.draft/);
     for (const [, command] of workflow.matchAll(/- run: ([^\n]+)/g)) assert.match(command, /^node standard\/scripts\/[\w-]+\.mjs$/);
   });
 }

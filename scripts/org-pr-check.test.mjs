@@ -68,7 +68,7 @@ test("the required org check accepts title and Summary linkage without commit fo
   assert.deepEqual(result.errors, []);
 });
 
-test("the org workflow is read-only, triggers on pull_request and merge_group, and runs only trusted code", async () => {
+test("the org workflow is read-only, triggers on pull_request and merge_group, skips draft PRs, and runs only trusted code", async () => {
   const workflow = await readFile(new URL("../.github/workflows/org-pr-standard.yml", import.meta.url), "utf8");
   assert.match(workflow, /contents: read/);
   assert.match(workflow, /pull-requests: read/);
@@ -76,7 +76,25 @@ test("the org workflow is read-only, triggers on pull_request and merge_group, a
   assert.match(workflow, /repository: FantasticDevHQ\/\.github/);
   assert.doesNotMatch(workflow, /pull_request_target/);
   assert.match(workflow, /^\s*pull_request:/m);
+  assert.match(workflow, /ready_for_review/);
+  assert.match(workflow, /if: github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft/);
   assert.match(workflow, /^\s*merge_group:/m);
+});
+
+test("checkEvent skips draft pull requests without calling the API", async () => {
+  let called = false;
+  const result = await checkEvent({
+    api: async () => {
+      called = true;
+      throw new Error("should not be called for draft PR");
+    },
+    eventName: "pull_request",
+    event: { pull_request: { number: 42, draft: true, base: { ref: "main" } } },
+  });
+  assert.equal(called, false);
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "draft");
+  assert.deepEqual(result.errors, []);
 });
 
 test("a failure report points authors at the local pre-PR check", async () => {

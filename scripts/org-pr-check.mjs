@@ -273,6 +273,16 @@ export async function checkEvent({ api, eventName, event, repository, localValid
     return { eventType: "other", skipped: true, errors: [], notices: [] };
   }
 
+  if (event.pull_request.draft === true) {
+    return {
+      eventType: "pull_request",
+      skipped: true,
+      reason: "draft",
+      errors: [],
+      notices: [],
+    };
+  }
+
   const number = event.pull_request.number;
   const pr = await api(`/pulls/${number}`);
   const baseBranch = pr?.base?.ref ?? event.pull_request.base?.ref;
@@ -359,7 +369,11 @@ async function main() {
     return;
   }
   if (result.skipped) {
-    console.log("Not a pull_request or merge_group event; nothing to check.");
+    console.log(
+      result.reason === "draft"
+        ? "Pull request is a draft; skipping PR standard check until ready for review."
+        : "Not a pull_request or merge_group event; nothing to check.",
+    );
     return;
   }
   const text = report(result);

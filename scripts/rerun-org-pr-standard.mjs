@@ -32,6 +32,7 @@ export function latestRun(runs, headSha) {
 
 export async function rerunAfterEdit({ api, event, sleep, attempts = 40 }) {
   if (!event.pull_request || event.action !== "edited") return "not an edit";
+  if (event.pull_request.draft) return "pull request is a draft";
   if (!metadataChanged(event)) return "title and description unchanged";
   const headSha = event.pull_request.head.sha;
   for (let attempt = 0; attempt < attempts; attempt++) {

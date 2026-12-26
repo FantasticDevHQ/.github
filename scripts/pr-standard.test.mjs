@@ -291,6 +291,80 @@ test("requires the Agent section and identifies its agent and session", () => {
   );
 });
 
+test("accepts standard Markdown bullets and bold/code wrappers on Agent and Evidence fields while still rejecting empty or placeholder values", () => {
+  const withAgent = (agentBlock) => `${body.split("## Agent")[0]}## Agent\n${agentBlock}\n`;
+  for (const validAgent of [
+    "Agent: Codex\nSession/thread ID: session-123",
+    "- Agent: Codex\n- Session/thread ID: session-123",
+    "* Agent: Codex\n* Session/thread ID: session-123",
+    "**Agent:** Codex\n**Session/thread ID:** session-123",
+    "- **Agent:** Codex\n- **Session/thread ID:** session-123\n- **Session link:** https://example.org/threads/123",
+    "* **Agent**: `Codex`\n* **Session/thread ID**: `01a1862e-bdbc-7722-9688-8334e29f6c2f`",
+    "- `Agent:` Codex\n- `Session/thread ID:` session-123",
+    "`Agent`: Codex\n`Session/thread ID`: session-123",
+  ]) {
+    assert.deepEqual(
+      validatePullRequest({ title, body: withAgent(validAgent) }),
+      [],
+      validAgent,
+    );
+  }
+
+  for (const invalidAgent of [
+    "- **Agent:**\n- **Session/thread ID:** session-123",
+    "- **Agent:** TBD\n- **Session/thread ID:** session-123",
+    "- **Agent:** **TBD**\n- **Session/thread ID:** session-123",
+    "- **Agent:** Codex\n- **Session/thread ID:** `N/A`",
+    "**Agent** Codex\n**Session/thread ID:** session-123",
+    "**Agent:` Codex\n**Session/thread ID:** session-123",
+    "- **Session link:** https://github.com/FantasticDevHQ/.github/actions/runs/1",
+  ]) {
+    assert.ok(
+      validatePullRequest({ title, body: withAgent(invalidAgent) }).some((error) =>
+        error.includes("Agent"),
+      ),
+      invalidAgent,
+    );
+  }
+
+  for (const validUi of [
+    "- UI changes: No",
+    "* UI changes: No",
+    "**UI changes:** No",
+    "- **UI changes:** No",
+    "**UI changes**: **No**",
+    "- `UI changes:` `No`",
+  ]) {
+    assert.deepEqual(
+      validatePullRequest({ title, body: body.replace("UI changes: No", validUi) }),
+      [],
+      validUi,
+    );
+  }
+
+  const formattedUiBody = body
+    .replace("UI changes: No", "- **UI changes:** **Yes**")
+    .replace(
+      "## Agent",
+      "- **Screenshot:** ![Updated flow](https://github.com/user-attachments/assets/screenshot-123)\n- **Video:** https://github.com/user-attachments/assets/video-456\n## Agent",
+    );
+  assert.deepEqual(validatePullRequest({ title, body: formattedUiBody }), []);
+
+  for (const invalidUi of [
+    "- **UI changes:** Maybe",
+    "- **UI changes:**",
+    "**UI changes** No",
+    "- **UI changes:** **No",
+  ]) {
+    assert.ok(
+      validatePullRequest({ title, body: body.replace("UI changes: No", invalidUi) }).some(
+        (error) => error.includes("UI changes: Yes"),
+      ),
+      invalidUi,
+    );
+  }
+});
+
 test("requires a UI declaration and uploaded screenshot or video for UI changes", () => {
   const screenshot =
     "- Screenshot: ![Updated flow](https://github.com/user-attachments/assets/screenshot-123)";

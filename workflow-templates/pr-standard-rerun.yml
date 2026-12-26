@@ -17,7 +17,7 @@ concurrency:
 jobs:
   rerun:
     name: PR standard re-run
-    if: github.event.changes.title || github.event.changes.body
+    if: (github.event.changes.title || github.event.changes.body) && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
