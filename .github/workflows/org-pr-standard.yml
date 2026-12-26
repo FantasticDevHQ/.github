@@ -20,6 +20,7 @@ concurrency:
 jobs:
   pr-standard:
     name: ${{ github.event.repository.visibility == 'public' && contains(fromJSON('["FantasticDevHQ/pi-fleet","FantasticDevHQ/convex-sandbox","FantasticDevHQ/t3-linear-fleet"]'), github.repository) && 'Validate PR metadata' || 'Org PR standard' }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-24.04' || 'ubicloud-standard-2-ubuntu-2404' }}
     # The script tries again for up to 5 minutes while GitHub gives server errors.
     timeout-minutes: 8

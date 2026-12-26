@@ -97,13 +97,23 @@ function outsideFences(text) {
     .join("\n");
 }
 
+function labeledFieldPattern(field, valuePattern, flags = "") {
+  const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Allow optional leading list bullet (`- ` or `* `) and optional symmetric
+  // bold (`**`) or inline-code (`` ` ``) wrappers around `Field:` or `Field`.
+  return new RegExp(
+    `^[ \\t]*(?:[-*][ \\t]*)?(?:(\\*\\*|\`)(?:${escaped}:\\1|${escaped}\\1:)|${escaped}:)${valuePattern}`,
+    `${flags}m`,
+  );
+}
+
 function agentErrors(text) {
   text = outsideFences(text);
   const errors = [];
   for (const field of ["Agent", "Session/thread ID"]) {
     const value = text.match(
-      new RegExp(`^[ \\t]*(?:[-*][ \\t]*)?${field}:[ \\t]*([^\\n]+)$`, "m"),
-    )?.[1];
+      labeledFieldPattern(field, "[ \\t]*([^\\n]*)$"),
+    )?.[2];
     if (!value || !meaningful(value))
       errors.push(
         `In \`## Agent\`, provide \`${field}:\` with the actual agent identity or session/thread ID.`,
@@ -220,9 +230,14 @@ function uiEvidenceCheck(text, files, { requireUiEvidence = true } = {}) {
   text = outsideFences(text);
   const errors = [];
   const notices = [];
-  const declared = text.match(
-    /^\s*(?:[-*]\s*)?UI changes:\s*(Yes|No)\s*$/im,
-  )?.[1];
+  const uiMatch = text.match(
+    labeledFieldPattern(
+      "UI changes",
+      "[ \\t]*(?:(\\*\\*|\`)(Yes|No)\\2|(Yes|No))[ \\t]*$",
+      "i",
+    ),
+  );
+  const declared = uiMatch?.[3] ?? uiMatch?.[4];
   if (!declared)
     errors.push(
       "In `## Evidence`, declare `UI changes: Yes` or `UI changes: No`.",
@@ -236,11 +251,15 @@ function uiEvidenceCheck(text, files, { requireUiEvidence = true } = {}) {
   );
   if (declared?.toLowerCase() !== "yes" && !uiFiles) return { errors, notices };
   const screenshot = text.match(
-    /^\s*(?:[-*]\s*)?Screenshot:\s*!\[[^\]\n]*\]\((https:\/\/[^\s)]+)\)/im,
-  )?.[1];
+    labeledFieldPattern(
+      "Screenshot",
+      "[ \\t]*!\\[[^\\]\\n]*\\]\\((https:\\/\\/[^\\s)]+)\\)",
+      "i",
+    ),
+  )?.[2];
   const video = text.match(
-    /^\s*(?:[-*]\s*)?Video:[^\n]*?(https:\/\/[^\s)<>]+)/im,
-  )?.[1];
+    labeledFieldPattern("Video", "[^\\n]*?(https:\\/\\/[^\\s)<>]+)", "i"),
+  )?.[2];
   // GitHub attachment uploads, CI evidence uploads (ci-evidence.fantastic.dev),
   // or GitHub Actions artifacts (for example recordings from an end-to-end job),
   // which headless agents can produce.

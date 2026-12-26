@@ -38,9 +38,17 @@ test("waits for an in-progress run before re-running it", async () => {
   assert.equal(calls.at(-1), "POST /actions/runs/5/rerun");
 });
 
-test("ignores edits that change neither title nor description, and other events", async () => {
+test("ignores edits that change neither title nor description, draft PRs, and other events", async () => {
   const { api, calls } = fakeApi([[]]);
   assert.match(await rerunAfterEdit({ api, event: event({ base: { ref: { from: "dev" } } }), sleep }), /unchanged/);
+  assert.match(
+    await rerunAfterEdit({
+      api,
+      event: { ...event(), pull_request: { ...event().pull_request, draft: true } },
+      sleep,
+    }),
+    /draft/,
+  );
   assert.match(await rerunAfterEdit({ api, event: { action: "opened", pull_request: {} }, sleep }), /not an edit/);
   assert.deepEqual(calls, []);
 });
@@ -57,10 +65,10 @@ test("latestRun only considers the org check on the given head", () => {
   assert.equal(latestRun([run(1, "completed", "2026-01-01T00:00:00Z", CHECK, "other")], "abc1234def"), undefined);
 });
 
-test("the re-run workflow runs only trusted code and only on title or description edits", async () => {
+test("the re-run workflow runs only trusted code and only on non-draft title or description edits", async () => {
   const workflow = await readFile(new URL("../workflow-templates/pr-standard-rerun.yml", import.meta.url), "utf8");
   assert.match(workflow, /pull_request_target:\n\s+types: \[edited\]/);
-  assert.match(workflow, /if: github\.event\.changes\.title \|\| github\.event\.changes\.body/);
+  assert.match(workflow, /if: \(github\.event\.changes\.title \|\| github\.event\.changes\.body\) && !github\.event\.pull_request\.draft/);
   assert.match(workflow, /repository: FantasticDevHQ\/\.github/);
   assert.match(workflow, /persist-credentials: false/);
   assert.doesNotMatch(workflow, /github\.event\.pull_request\.head/);
