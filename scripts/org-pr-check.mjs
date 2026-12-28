@@ -178,12 +178,29 @@ export async function resolveMergeGroupPullRequests({ api, mergeGroup }) {
   return { primaryNumber, numbers: resolved };
 }
 
+// A merge group does not name the PR heads it was built from. Removing someone
+// else's commit from a queued branch takes a force-push, so without one since
+// the PR was queued, the queued head had only Dependabot's commits too.
+async function requireUnchangedSinceQueued({ api, number }) {
+  let queued = false;
+  for (let page = 1; ; page++) {
+    const events = await api(`/issues/${number}/timeline?per_page=100&page=${page}`);
+    for (const { event } of events) {
+      if (event === "added_to_merge_queue") queued = true;
+      else if (event === "head_ref_force_pushed") queued = false;
+    }
+    if (events.length < 100) break;
+  }
+  if (!queued)
+    throw new Error(`Cannot confirm that Dependabot PR #${number} is unchanged since it was queued; queue it again`);
+}
+
 export async function checkPullRequest({
   api,
   number,
   pr: existingPr,
   requireUiEvidence = true,
-  localValidator, expected, eventHead,
+  localValidator, expected, eventHead, queued = false,
 }) {
   const pr = existingPr ?? (await api(`/pulls/${number}`));
   if (localValidator) requireCurrentMetadata(pr, expected);
@@ -218,6 +235,7 @@ export async function checkPullRequest({
   // Never let a run for one head pass because of a different, later head.
   if (verifiedDependabot && eventHead && pr.head.sha !== eventHead)
     throw new Error("Dependabot changed the PR head after this event; the new head has its own run");
+  if (verifiedDependabot && queued) await requireUnchangedSinceQueued({ api, number });
   const { errors, notices } = validatePullRequestWithNotices(pr, files, commits, {
     requireUiEvidence,
   });
@@ -262,7 +280,7 @@ export async function checkEvent({ api, eventName, event, repository, localValid
       }
       if (pr?.state !== "open" && number !== primaryNumber) continue;
       results.push(
-        await checkPullRequest({ api, number, pr, requireUiEvidence: true }),
+        await checkPullRequest({ api, number, pr, requireUiEvidence: true, queued: true }),
       );
     }
     if (!results.length) {

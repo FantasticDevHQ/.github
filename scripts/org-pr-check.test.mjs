@@ -449,7 +449,8 @@ const dependabotPr = {
   user: dependabotUser,
   head: { sha: head, ref: "dependabot/npm_and_yarn/left-pad-1.1.0", repo: { full_name: repository } },
 };
-const dependabotApi = (pr, commits) => async (path) => {
+const dependabotApi = (pr, commits, timeline = ["added_to_merge_queue"]) => async (path) => {
+  if (path.startsWith("/issues/1/timeline")) return timeline.map((event) => ({ event }));
   if (path === "/pulls/1") return structuredClone(pr);
   if (path.startsWith("/rules/branches/")) return [];
   if (path.includes("/files")) return [{ filename: "package.json" }];
@@ -465,9 +466,14 @@ test("a verified Dependabot PR passes on pull_request and merge_group without th
   const opened = await checkEvent({ api: mockApi, eventName: "pull_request", event });
   assert.deepEqual(opened.errors, []);
   assert.match(report(opened), /passed[\s\S]*Verified Dependabot pull request/);
-  const queued = await checkEvent({ api: mockApi, eventName: "merge_group",
+  const checkQueued = (timeline) => checkEvent({
+    api: dependabotApi(dependabotPr, [dependabotCommit], timeline), eventName: "merge_group",
     event: { merge_group: { head_ref: "refs/heads/gh-readonly-queue/main/pr-1-abc" } } });
-  assert.deepEqual(queued.errors, []);
+  for (const timeline of [["committed", "added_to_merge_queue"],
+    ["added_to_merge_queue", "head_ref_force_pushed", "added_to_merge_queue"]])
+    assert.deepEqual((await checkQueued(timeline)).errors, []);
+  for (const timeline of [["added_to_merge_queue", "head_ref_force_pushed"], []])
+    await assert.rejects(checkQueued(timeline), /unchanged since it was queued/);
   const outdated = { pull_request: { ...event.pull_request, head: { sha: base } } };
   await assert.rejects(checkEvent({ api: mockApi, eventName: "pull_request", event: outdated }), /new head has its own run/);
 });
