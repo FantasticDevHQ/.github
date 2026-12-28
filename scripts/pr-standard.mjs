@@ -285,21 +285,58 @@ function uiEvidenceCheck(text, files, { requireUiEvidence = true } = {}) {
   return { errors, notices };
 }
 
+// GitHub's Dependabot app. The numeric account ID cannot be renamed or reused.
+const DEPENDABOT = { login: "dependabot[bot]", id: 49699333 };
+
+/**
+ * Whether Dependabot opened this PR and wrote every commit in it, judged only
+ * from GitHub API metadata, never from PR text, the branch name or files.
+ * Commit authors come from a forgeable email, so each commit must also carry
+ * GitHub's own web-flow signature. Missing metadata means not verified, and any
+ * other commit on the branch puts the PR back under the full standard.
+ */
+export function isVerifiedDependabotPullRequest(pr, commits = []) {
+  const isDependabot = (user) =>
+    user?.login === DEPENDABOT.login && user.id === DEPENDABOT.id && user.type === "Bot";
+  return (
+    isDependabot(pr.user) &&
+    !!pr.base?.repo?.full_name &&
+    pr.head?.repo?.full_name === pr.base.repo.full_name &&
+    commits.length > 0 &&
+    // The listing must be complete and current (oldest first, so the head is last).
+    commits.length === pr.commits &&
+    commits.at(-1).sha === pr.head.sha &&
+    commits.every(
+      (commit) =>
+        isDependabot(commit.author) &&
+        commit.committer?.login === "web-flow" &&
+        commit.verified === true,
+    )
+  );
+}
+
 export function validatePullRequestWithNotices(
-  { title = "", body = "" },
+  pr,
   files = [],
   commits = [],
   { requireUiEvidence = true } = {},
 ) {
-  title ??= "";
+  const title = pr.title ?? "";
+  const body = pr.body ?? "";
   const errors = [];
   const notices = [];
   if (!titlePattern.test(title.trim()))
     errors.push(
       "Use `type(scope): description` or `type: description`. A ticket ID is optional. Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert. Example: `fix(auth): correct session expiry`.",
     );
+  if (isVerifiedDependabotPullRequest(pr, commits)) {
+    notices.push(
+      "Verified Dependabot pull request: only the title is checked. The sections, evidence and ticket linkage written by people are not required.",
+    );
+    return { errors, notices };
+  }
   const commitTickets = collectCommitTickets(commits);
-  const found = parseSections((body ?? "").replace(/<!--[\s\S]*?(-->|$)/g, ""));
+  const found = parseSections(body.replace(/<!--[\s\S]*?(-->|$)/g, ""));
   for (const name of sections) {
     const matches = found.filter((section) => section.name === name);
     if (matches.length !== 1)
