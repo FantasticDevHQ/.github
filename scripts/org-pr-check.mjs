@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { appendFile, readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createGitHubApi, GitHubUnavailableError } from "./github-api.mjs";
-import { validatePullRequestWithNotices } from "./pr-standard.mjs";
+import { isVerifiedDependabotPullRequest, validatePullRequestWithNotices } from "./pr-standard.mjs";
 
 const STANDARD =
   "https://github.com/FantasticDevHQ/.github/blob/main/docs/pull-request-standard.md";
@@ -204,6 +204,9 @@ export async function checkPullRequest({
         sha: item.sha,
         message: item.commit?.message ?? "",
         merge: (item.parents?.length ?? 0) > 1,
+        author: item.author,
+        committer: item.committer,
+        verified: item.commit?.verification?.verified,
       })),
     );
     if (localValidator && commits.length >= pr.commits) break;
@@ -217,7 +220,10 @@ export async function checkPullRequest({
   if (localValidator) {
     if (files.length !== pr.changed_files || commits.length !== pr.commits)
       throw new Error("PR file or commit listing is incomplete");
-    const localErrors = localValidator(pr, files, commits);
+    // The repositories' own validators predate the Dependabot rule.
+    const localErrors = isVerifiedDependabotPullRequest(pr, commits)
+      ? []
+      : localValidator(pr, files, commits);
     if (!Array.isArray(localErrors) || localErrors.some((error) => typeof error !== "string"))
       throw new Error("Protected repository validator returned an incompatible result");
     errors.push(...localErrors);

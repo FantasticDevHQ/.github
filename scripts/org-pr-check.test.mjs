@@ -433,3 +433,80 @@ test("only a compatible protected-default checkout can supply executable local v
     : { protected: false, commit: { sha: base } } }), /does not match/);
   await assert.rejects(loadProtectedValidator({ ...args, directory: join(directory, "missing") }), /Cannot find module/);
 });
+
+const dependabotUser = { login: "dependabot[bot]", id: 49699333, type: "Bot" };
+const dependabotCommit = {
+  sha: head,
+  author: dependabotUser,
+  committer: { login: "web-flow", id: 19864447, type: "User" },
+  parents: [{ sha: base }],
+  commit: { message: "chore(deps): bump left-pad", verification: { verified: true, reason: "valid" } },
+};
+const dependabotPr = {
+  ...current,
+  title: "chore(deps): bump left-pad from 1.0.0 to 1.1.0",
+  body: "Bumps left-pad from 1.0.0 to 1.1.0.",
+  user: dependabotUser,
+  head: { sha: head, ref: "dependabot/npm_and_yarn/left-pad-1.1.0", repo: { full_name: repository } },
+};
+const dependabotApi = (pr, commits) => async (path) => {
+  if (path === "/pulls/1") return structuredClone(pr);
+  if (path.startsWith("/rules/branches/")) return [];
+  if (path.includes("/files")) return [{ filename: "package.json" }];
+  if (path.includes("/commits")) return commits;
+  throw new Error(`Unexpected path: ${path}`);
+};
+const checkDependabot = (pr = {}, commits = [dependabotCommit], options = {}) =>
+  checkPullRequest({ api: dependabotApi({ ...dependabotPr, ...pr }, commits), number: 1, ...options });
+
+test("a verified Dependabot PR passes on pull_request and merge_group without the human-only sections", async () => {
+  const mockApi = dependabotApi(dependabotPr, [dependabotCommit]);
+  const event = { pull_request: { number: 1, base: { ref: "main" } } };
+  const opened = await checkEvent({ api: mockApi, eventName: "pull_request", event });
+  assert.deepEqual(opened.errors, []);
+  assert.match(report(opened), /passed[\s\S]*Verified Dependabot pull request/);
+  const queued = await checkEvent({ api: mockApi, eventName: "merge_group",
+    event: { merge_group: { head_ref: "refs/heads/gh-readonly-queue/main/pr-1-abc" } } });
+  assert.deepEqual(queued.errors, []);
+});
+
+test("a verified Dependabot PR still needs a conventional title", async () => {
+  const { errors } = await checkDependabot({ title: "Bump left-pad from 1.0.0 to 1.1.0" });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /type\(scope\)/);
+});
+
+test("spoofed or modified Dependabot PRs get the full standard", async () => {
+  const human = { login: "someone", id: 1, type: "User" };
+  const withCommit = (change) => [{ ...dependabotCommit, ...change }];
+  const cases = {
+    "human author copying Dependabot's title, body, branch and commits": [{ user: human }],
+    "lookalike login": [{ user: { ...dependabotUser, login: "dependabot" } }],
+    "wrong account ID": [{ user: { ...dependabotUser, id: 1 } }],
+    "user account rather than a bot": [{ user: { ...dependabotUser, type: "User" } }],
+    "another bot": [{ user: { login: "renovate[bot]", id: 29139614, type: "Bot" } }],
+    "missing author": [{ user: null }],
+    "fork head": [{ head: { ...dependabotPr.head, repo: { full_name: "someone/pi-fleet" } } }],
+    "deleted head repository": [{ head: { ...dependabotPr.head, repo: null } }],
+    "extra human commit": [{}, [{ ...dependabotCommit, sha: base, author: human }, dependabotCommit]],
+    "human commit on top": [{}, [{ ...dependabotCommit, sha: base }, { ...dependabotCommit, author: human }]],
+    "unsigned commit with a forged author": [{}, withCommit({ commit: { message: "x", verification: { verified: false } } })],
+    "forged author signed by someone's own key": [{}, withCommit({ committer: human })],
+    "missing commit identity": [{}, withCommit({ author: null, committer: null })],
+    "listing without the head commit": [{}, withCommit({ sha: base })],
+    "no commits": [{}, []],
+  };
+  for (const [name, [pr, commits]] of Object.entries(cases)) {
+    const { errors } = await checkDependabot(pr, commits);
+    assert.ok(errors.some((error) => error.includes("## Summary")), name);
+    assert.ok(errors.some((error) => error.includes("## Agent")), name);
+  }
+});
+
+test("legacy local validators are waived only for verified Dependabot PRs, and metadata is still rechecked", async () => {
+  const options = { expected, localValidator: () => ["Local checklist missing"] };
+  assert.deepEqual((await checkDependabot({}, undefined, options)).errors, []);
+  const spoofed = await checkDependabot({ user: { login: "someone", id: 1, type: "User" } }, undefined, options);
+  assert.ok(spoofed.errors.includes("Local checklist missing"));
+  await assert.rejects(checkDependabot({}, undefined, { ...options, expected: { ...expected, head: base } }), /differs/);
+});

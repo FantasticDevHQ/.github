@@ -24,6 +24,10 @@ fix(auth): JIF-65 correct session expiry
 feat(api)!: require authenticated requests
 ```
 
+A [verified Dependabot PR](enforcement.md#pull-requests-an-organization-ruleset)
+needs only this title; the sections and ticket linkage below do not apply to it.
+Set `commit-message.prefix` in `dependabot.yml` so its titles conform.
+
 ## Commits
 
 Commits inherit the pull request's ticket linkage. Use the repository's
