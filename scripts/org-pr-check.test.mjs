@@ -461,13 +461,15 @@ const checkDependabot = (pr = {}, commits = [dependabotCommit], options = {}) =>
 
 test("a verified Dependabot PR passes on pull_request and merge_group without the human-only sections", async () => {
   const mockApi = dependabotApi(dependabotPr, [dependabotCommit]);
-  const event = { pull_request: { number: 1, base: { ref: "main" } } };
+  const event = { pull_request: { number: 1, head: { sha: head }, base: { ref: "main" } } };
   const opened = await checkEvent({ api: mockApi, eventName: "pull_request", event });
   assert.deepEqual(opened.errors, []);
   assert.match(report(opened), /passed[\s\S]*Verified Dependabot pull request/);
   const queued = await checkEvent({ api: mockApi, eventName: "merge_group",
     event: { merge_group: { head_ref: "refs/heads/gh-readonly-queue/main/pr-1-abc" } } });
   assert.deepEqual(queued.errors, []);
+  const outdated = { pull_request: { ...event.pull_request, head: { sha: base } } };
+  await assert.rejects(checkEvent({ api: mockApi, eventName: "pull_request", event: outdated }), /new head has its own run/);
 });
 
 test("a verified Dependabot PR still needs a conventional title", async () => {
@@ -488,13 +490,15 @@ test("spoofed or modified Dependabot PRs get the full standard", async () => {
     "missing author": [{ user: null }],
     "fork head": [{ head: { ...dependabotPr.head, repo: { full_name: "someone/pi-fleet" } } }],
     "deleted head repository": [{ head: { ...dependabotPr.head, repo: null } }],
-    "extra human commit": [{}, [{ ...dependabotCommit, sha: base, author: human }, dependabotCommit]],
-    "human commit on top": [{}, [{ ...dependabotCommit, sha: base }, { ...dependabotCommit, author: human }]],
+    "extra human commit": [{ commits: 2 }, [{ ...dependabotCommit, sha: base, author: human }, dependabotCommit]],
+    "human commit on top": [{ commits: 2 }, [{ ...dependabotCommit, sha: base }, { ...dependabotCommit, author: human }]],
     "unsigned commit with a forged author": [{}, withCommit({ commit: { message: "x", verification: { verified: false } } })],
     "forged author signed by someone's own key": [{}, withCommit({ committer: human })],
     "missing commit identity": [{}, withCommit({ author: null, committer: null })],
     "listing without the head commit": [{}, withCommit({ sha: base })],
-    "no commits": [{}, []],
+    "incomplete listing": [{ commits: 2 }],
+    "missing commit count": [{ commits: undefined }],
+    "no commits": [{ commits: 0 }, []],
   };
   for (const [name, [pr, commits]] of Object.entries(cases)) {
     const { errors } = await checkDependabot(pr, commits);

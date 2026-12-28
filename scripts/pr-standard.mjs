@@ -303,7 +303,8 @@ export function isVerifiedDependabotPullRequest(pr, commits = []) {
     !!pr.base?.repo?.full_name &&
     pr.head?.repo?.full_name === pr.base.repo.full_name &&
     commits.length > 0 &&
-    // The listing is oldest first; a truncated or outdated one lacks the head.
+    // The listing must be complete and current (oldest first, so the head is last).
+    commits.length === pr.commits &&
     commits.at(-1).sha === pr.head.sha &&
     commits.every(
       (commit) =>

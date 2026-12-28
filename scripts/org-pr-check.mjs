@@ -183,7 +183,7 @@ export async function checkPullRequest({
   number,
   pr: existingPr,
   requireUiEvidence = true,
-  localValidator, expected,
+  localValidator, expected, eventHead,
 }) {
   const pr = existingPr ?? (await api(`/pulls/${number}`));
   if (localValidator) requireCurrentMetadata(pr, expected);
@@ -214,6 +214,10 @@ export async function checkPullRequest({
     if (page === 3)
       throw new Error("PR commit listing reached GitHub's 250-commit limit; split the PR");
   }
+  const verifiedDependabot = isVerifiedDependabotPullRequest(pr, commits);
+  // Never let a run for one head pass because of a different, later head.
+  if (verifiedDependabot && eventHead && pr.head.sha !== eventHead)
+    throw new Error("Dependabot changed the PR head after this event; the new head has its own run");
   const { errors, notices } = validatePullRequestWithNotices(pr, files, commits, {
     requireUiEvidence,
   });
@@ -221,7 +225,7 @@ export async function checkPullRequest({
     if (files.length !== pr.changed_files || commits.length !== pr.commits)
       throw new Error("PR file or commit listing is incomplete");
     // The repositories' own validators predate the Dependabot rule.
-    const localErrors = isVerifiedDependabotPullRequest(pr, commits)
+    const localErrors = verifiedDependabot
       ? []
       : localValidator(pr, files, commits);
     if (!Array.isArray(localErrors) || localErrors.some((error) => typeof error !== "string"))
@@ -298,7 +302,7 @@ export async function checkEvent({ api, eventName, event, repository, localValid
     number,
     pr,
     requireUiEvidence: !mq.enabled,
-    localValidator, expected,
+    localValidator, expected, eventHead: event.pull_request.head?.sha,
   });
   const notices = [
     ...result.notices,
